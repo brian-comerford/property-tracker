@@ -375,6 +375,27 @@
     background: #fff; border-radius: 50%;
     transition: transform .2s;
   }
+
+  /* ── TAX ── */
+  .tax-hint { font-size: .78rem; line-height: 1.5; margin-top: 5px; }
+  .tax-file { display: block; text-align: center; text-decoration: none; }
+  #tax-generate:disabled { opacity: .6; }
+  #screen-tax summary { cursor: pointer; list-style: none; }
+  #screen-tax summary::-webkit-details-marker { display: none; }
+  #screen-tax .breakdown-row { gap: 14px; }
+  #screen-tax .breakdown-val { text-align: right; }
+  #screen-tax .form-row { align-items: end; }
+  #screen-tax .form-row .form-group { min-width: 0; }
+  .alloc-opt {
+    width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    text-align: left; padding: 11px 13px; margin-bottom: 8px; border-radius: 10px;
+    border: 1.5px solid var(--paper3); background: #fff; color: var(--ink);
+    font-family: inherit; font-size: .86rem; cursor: pointer;
+  }
+  .alloc-opt small { display: block; color: var(--ink2); font-size: .74rem; line-height: 1.4; margin-top: 2px; }
+  .alloc-opt .serif { font-size: 1.15rem; }
+  .alloc-opt.on { border-color: var(--accent); background: var(--accent2); }
+  .alloc-opt:disabled { opacity: .55; cursor: default; }
 </style>
 </head>
 <body>
@@ -452,9 +473,15 @@
             <option value="Capital Improvement">Capital Improvement</option>
             <option value="Lawn/Snow">Lawn / Snow Removal</option>
             <option value="Pest Control">Pest Control</option>
+            <option value="Cleaning">Cleaning</option>
+            <option value="Supplies">Supplies</option>
+            <option value="Appliances & Furniture">Appliances & Furniture</option>
           </optgroup>
           <optgroup label="📋 Other">
             <option value="Property Mgmt">Property Management</option>
+            <option value="Advertising">Advertising</option>
+            <option value="Legal & Professional">Legal & Professional</option>
+            <option value="Auto & Travel">Auto & Travel</option>
             <option value="Other Expense">Other Expense</option>
           </optgroup>
         </select>
@@ -468,6 +495,15 @@
       <div class="form-group">
         <label class="form-label">Notes <span class="text-muted">(optional)</span></label>
         <input type="text" class="form-input" id="bill-notes" placeholder="Annual payment, tenant name, etc.">
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="bill-taxuse">Who is it for? <span class="text-muted">(taxes)</span></label>
+        <select class="form-select" id="bill-taxuse">
+          <option value="shared">Shared: split by rental %</option>
+          <option value="rental">Rental only: 100%</option>
+          <option value="personal">Personal only: 0%</option>
+        </select>
       </div>
 
       <!-- Recurring toggle -->
@@ -546,32 +582,20 @@
   <div class="tab-strip" id="tax-year-tabs"></div>
 
   <div class="card">
-    <div class="card-header">
-      <span class="card-title">Tax Rate</span>
-    </div>
     <div class="card-body">
-      <div class="form-row">
-        <div class="form-group" style="margin-bottom:0">
-          <label class="form-label">Marginal Tax Rate</label>
-          <input type="number" inputmode="decimal" class="form-input" id="tax-rate-input"
-            placeholder="22" step="0.1" min="0" max="60" oninput="renderTax()">
-        </div>
-        <div style="display:flex;align-items:flex-end;padding-bottom:0">
-          <span class="text-muted" style="padding-bottom:12px">%</span>
-        </div>
-      </div>
+      <button class="btn btn-primary" id="tax-generate" onclick="generateTaxPackage()">Generate tax forms</button>
+      <p class="text-muted tax-hint" id="tax-status" style="margin-top:10px;text-align:center"></p>
+      <div id="tax-files"></div>
     </div>
   </div>
 
+  <div id="tax-check"></div>
   <div id="tax-content"></div>
+  <div id="tax-inputs"></div>
 
-  <div class="card" style="margin-top:12px">
-    <div class="card-body">
-      <p class="text-muted" style="line-height:1.6;font-size:.8rem">
-        ⚠️ Estimates only. Rental income is taxable and expenses are deductible proportionally to rental use (2/3 of your home). Depreciation, passive activity rules, and state taxes are not included. Consult a licensed CPA.
-      </p>
-    </div>
-  </div>
+  <p class="text-muted" style="line-height:1.6;font-size:.78rem;padding:4px 4px 0">
+    Estimates from your saved entries, for you or your preparer to check. Not included: credits, the qualified business income deduction, extra standard deduction for age 65 or blindness, and state tax.
+  </p>
 </div>
 
 <!-- ══════════════ SCREEN: BREAK-EVEN ══════════════ -->
@@ -892,7 +916,7 @@ const DB = (() => {
   return {
     // Call once at startup — loads everything from IDB into memory
     async init() {
-      const keys = ['pt_settings','pt_entries','pt_be','pt_taxrate','pt_gh','pt_last_sync','pt_docs'];
+      const keys = ['pt_settings','pt_entries','pt_be','pt_taxrate','pt_gh','pt_last_sync','pt_docs','pt_taxdata','pt_taxprivate'];
       try {
         await Promise.all(keys.map(async k => {
           const v = await idbGet(k);
@@ -944,6 +968,8 @@ function loadState() {
   beSettings = DB.load('pt_be', { years:5, appreciation:3, commission:6, closing:1, rentSavings:0, includeRentSavings:true });
   taxRate    = DB.load('pt_taxrate', 22);
   ghConfig   = DB.load('pt_gh', { user:'', repo:'', token:'' });
+  taxData    = DB.load('pt_taxdata', {});
+  taxPrivate = DB.load('pt_taxprivate', {});
 }
 
 function saveAll() {
@@ -952,6 +978,7 @@ function saveAll() {
   DB.save('pt_be', beSettings);
   DB.save('pt_taxrate', taxRate);
   DB.save('pt_gh', ghConfig);
+  DB.save('pt_taxdata', taxData);
 }
 
 // ── CATEGORIES ────────────────────────────────────────────────────
@@ -979,6 +1006,12 @@ const CAT_META = {
   'Capital Improvement':      { icon:'🏗️', color:'#fdecea', text:'#c0392b' },
   'Lawn/Snow':                { icon:'🌿', color:'#e3faf0', text:'#1a6b4a' },
   'Pest Control':             { icon:'🪲', color:'#f2f2f2', text:'#555' },
+  'Cleaning':                 { icon:'🧽', color:'#e3edf7', text:'#1a4a7a' },
+  'Supplies':                 { icon:'🧴', color:'#f2f2f2', text:'#555' },
+  'Appliances & Furniture':   { icon:'🛋️', color:'#fdecea', text:'#c0392b' },
+  'Advertising':              { icon:'📣', color:'#e3edf7', text:'#1a4a7a' },
+  'Legal & Professional':     { icon:'⚖️', color:'#f2f2f2', text:'#555' },
+  'Auto & Travel':            { icon:'🚗', color:'#f2f2f2', text:'#555' },
   'Property Mgmt':            { icon:'👤', color:'#e3edf7', text:'#1a4a7a' },
   'Other Expense':            { icon:'📌', color:'#f2f2f2', text:'#555' },
 };
@@ -1334,7 +1367,7 @@ function saveBill() {
     id: Date.now().toString(),
     date, category: cat,
     amount: parseFloat(amount.toFixed(2)),
-    desc: desc || cat, notes, recur,
+    desc: desc || cat, notes, recur, taxUse: document.getElementById('bill-taxuse').value,
     ...(_pendingBillPhoto ? { photo: _pendingBillPhoto } : {})
   };
   entries.unshift(entry);
@@ -1345,6 +1378,7 @@ function saveBill() {
   document.getElementById('bill-desc').value = '';
   document.getElementById('bill-notes').value = '';
   document.getElementById('bill-recur').value = 'none';
+  document.getElementById('bill-taxuse').value = 'shared';
   document.querySelectorAll('.recur-btn').forEach(b => b.classList.toggle('active', b.dataset.val === 'none'));
   clearBillPhoto();
   document.getElementById('bill-amount').focus();
@@ -1429,95 +1463,691 @@ function renderHistoryYear() {
 }
 
 // ══════════════════════════════════════════════════════════════════
-// TAX SUMMARY
+// TAX ENGINE — turns saved entries + year-end facts into form lines
 // ══════════════════════════════════════════════════════════════════
-let taxYear = new Date().getFullYear();
+// taxData[year]    → property facts; synced to GitHub with everything else
+// taxPrivate[year] → wages / filing status; THIS DEVICE ONLY, never synced
+let taxData = {}, taxPrivate = {};
 
-function renderTax() {
-  const years = allYears();
-  // Sync tax rate input
-  const rateInput = document.getElementById('tax-rate-input');
-  if (rateInput && !rateInput.value) rateInput.value = taxRate;
+// Facts that stay true from year to year (a later year inherits them until changed)
+const TAX_CARRY_KEYS = ['allocMethod','customPct','rentedRooms','totalRooms','rentedSqft','sharedSqft','totalSqft','tenants','people',
+  'utilMethod','rentalStart','rentalEnd','dwelling','purchaseDate','landValue','totalValue','basisClosing','loanCosts'];
 
-  const tabs = document.getElementById('tax-year-tabs');
-  tabs.innerHTML = years.map(y =>
-    `<button class="tab-pill ${y===taxYear?'active':''}" onclick="setTaxYear(${y},this)">${y}</button>`
-  ).join('');
-  renderTaxYear();
+function taxVal(yr, key) {
+  const own = taxData[yr]?.[key];
+  if (own !== undefined && own !== '') return own;
+  if (!TAX_CARRY_KEYS.includes(key)) return undefined;
+  const prev = Object.keys(taxData).map(Number).filter(y => y < yr).sort((a,b) => b-a)
+    .find(y => taxData[y][key] !== undefined && taxData[y][key] !== '');
+  return prev === undefined ? undefined : taxData[prev][key];
+}
+function taxNum(yr, key) {
+  const n = parseFloat(taxVal(yr, key));
+  return isNaN(n) ? undefined : n;
 }
 
-function setTaxYear(y, btn) {
-  taxYear = y;
-  document.querySelectorAll('#tax-year-tabs .tab-pill').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  renderTaxYear();
+// Category → Schedule E line. Mortgage and escrow are handled separately:
+// principal and escrow deposits are not deductible.
+const UTILITY_CATS = ['Electricity','Gas/Heat','Water & Sewer','Trash','Internet'];
+const SCH_E_LINE = {
+  'Advertising':5, 'Auto & Travel':6, 'Cleaning':7, 'Lawn/Snow':7, 'Pest Control':7, 'Homeowners Insurance':9,
+  'Legal & Professional':10, 'Property Mgmt':11, 'Repairs/Maintenance':14, 'Supplies':15, 'Property Tax':16,
+  'Electricity':17, 'Gas/Heat':17, 'Water & Sewer':17, 'Trash':17, 'Internet':17, 'HOA Fee':19, 'Other Expense':19,
+};
+const SCH_E_LABEL = {
+  5:'Advertising', 6:'Auto and travel', 7:'Cleaning and maintenance', 8:'Commissions', 9:'Insurance',
+  10:'Legal and other professional fees', 11:'Management fees', 12:'Mortgage interest paid to banks, etc.',
+  13:'Other interest', 14:'Repairs', 15:'Supplies', 16:'Taxes', 17:'Utilities', 18:'Depreciation expense', 19:'Other',
+};
+const NOT_DEDUCTIBLE_CATS = ['Mortgage (P&I)', 'Escrow (Tax + Insurance)'];
+const DEPRECIABLE_CATS = ['Capital Improvement', 'Appliances & Furniture'];
+
+// Federal figures by year (Rev. Proc. 2025-32; Public Law 119-21). Add a row each year.
+const TAX_TABLES = {
+  2026: {
+    std:  { single:16100, mfj:32200, mfs:16100, hoh:24150 },
+    top:  { // upper edge of the 10, 12, 22, 24, 32 and 35% brackets
+      single:[12400,50400,105700,201775,256225,640600], mfj:[24800,100800,211400,403550,512450,768700],
+      mfs:[12400,50400,105700,201775,256225,384350],    hoh:[17700,67450,105700,201750,256200,640600] },
+    salt: { cap:40400, phase:505000, floor:10000 },
+  },
+};
+const TAX_RATES = [.10,.12,.22,.24,.32,.35,.37];
+function taxTable(yr) {
+  if (TAX_TABLES[yr]) return { ...TAX_TABLES[yr], year:yr, exact:true };
+  const known = Object.keys(TAX_TABLES).map(Number).sort((a,b) => Math.abs(a-yr) - Math.abs(b-yr))[0];
+  return { ...TAX_TABLES[known], year:known, exact:false };
+}
+function bracketTax(income, edges) {
+  let tax = 0, low = 0;
+  TAX_RATES.forEach((rate, i) => {
+    const high = edges[i] ?? Infinity;
+    if (income > low) tax += (Math.min(income, high) - low) * rate;
+    low = high;
+  });
+  return tax;
 }
 
-function renderTaxYear() {
-  const yr = taxYear;
-  const rate = (parseFloat(document.getElementById('tax-rate-input')?.value) || taxRate) / 100;
-  taxRate = rate * 100;
-  DB.save('pt_taxrate', taxRate);
+const dayNum = s => { const [y,m,d] = s.split('-').map(Number); return Date.UTC(y, m-1, d) / 864e5; };
+const daysInclusive = (a, b) => Math.max(0, dayNum(b) - dayNum(a) + 1);
+const maxStr = (a, b) => a > b ? a : b, minStr = (a, b) => a < b ? a : b;
 
-  const totalIncome = sumByFilter(e => getYear(e.date)===yr && isIncome(e.category));
-  const totalExp    = sumByFilter(e => getYear(e.date)===yr && !isIncome(e.category));
-  const net = totalIncome - totalExp;
-  const taxOwed = Math.max(0, net) * rate;
+// ── Rental allocation estimator ───────────────────────────────────
+function allocationOptions(yr) {
+  const n = k => taxNum(yr, k);
+  const ratio = (a, b) => a >= 0 && b > 0 && a <= b ? a / b : null;
+  const rented = n('rentedSqft'), shared = n('sharedSqft') || 0, total = n('totalSqft');
+  const people = ratio(n('tenants'), n('people'));
+  return {
+    sqft:   { label:'Square feet — rented rooms only', pct: ratio(rented, total), note:'Rented bedrooms ÷ whole house. The most conservative, and an IRS example method.' },
+    rooms:  { label:'Number of rooms', pct: ratio(n('rentedRooms'), n('totalRooms')), note:'Rented rooms ÷ total rooms. Also an IRS example method; fair when rooms are similar in size.' },
+    shared: { label:'Square feet + share of common areas', pct: rented >= 0 && people !== null ? ratio(rented + shared * people, total) : null, note:'Adds the tenants’ share of the kitchen, bath and living room. More aggressive: check with a CPA first.' },
+    custom: { label:'My own percentage', pct: n('customPct') >= 0 && n('customPct') <= 100 ? n('customPct') / 100 : null, note:'Keep a note of how you worked it out.' },
+    people,
+  };
+}
+function allocation(yr) {
+  const opts = allocationOptions(yr);
+  const method = taxVal(yr, 'allocMethod');
+  const chosen = method && opts[method]?.pct != null;
+  const pct = chosen ? opts[method].pct : 2/3; // the app has always assumed 2/3
+  const byPeople = taxVal(yr, 'utilMethod') === 'people' && opts.people !== null;
+  return { opts, method, confirmed: !!chosen, pct, utilPct: byPeople ? opts.people : pct, byPeople };
+}
 
-  const catBreakdown = {};
-  entries.filter(e => getYear(e.date)===yr).forEach(e => {
-    catBreakdown[e.category] = (catBreakdown[e.category]||0) + e.amount;
+// ── Mortgage interest estimate (loanStart = month of the first payment) ──
+function estimateInterest(yr) {
+  const principal = (settings.purchasePrice||0) - (settings.downPayment||0);
+  if (!settings.loanStart || !settings.interestRate || principal <= 0) return 0;
+  const lastMonth = minStr(`${yr}-12`, maxStr(todayMonthKey(), `${yr}-01`));
+  const [sy, sm] = settings.loanStart.split('-').map(Number);
+  let sum = 0;
+  for (let m = 1; m <= Number(lastMonth.slice(5)); m++) {
+    const k = (yr - sy) * 12 + (m - sm); // payments already made
+    if (k >= 0 && k < 360) sum += calcRemainingBalance(principal, settings.interestRate, k) * settings.interestRate / 1200;
+  }
+  return sum;
+}
+
+// ── Depreciation: 27.5-yr straight line, mid-month convention ─────
+function straightLine275(basis, startDate, endDate, yr) {
+  const sy = getYear(startDate), sm = Number(startDate.slice(5,7));
+  if (yr < sy || (endDate && getYear(endDate) < yr)) return 0;
+  const from = yr === sy ? sm - .5 : 0;
+  const to   = endDate && getYear(endDate) === yr ? Number(endDate.slice(5,7)) - .5 : 12;
+  const already = yr === sy ? 0 : ((12.5 - sm) + 12 * (yr - sy - 1)) / 330;
+  const rate = Math.round(Math.max(0, to - from) / 12 * 3.636 * 1000) / 1000 / 100; // IRS table precision
+  return basis * Math.min(rate, Math.max(0, 1 - already));
+}
+
+function schedule4562(yr, ctx) {
+  const items = [];
+  if (!ctx.start) return items;
+  if (ctx.landPct !== null && settings.purchasePrice) {
+    const cost = (settings.purchasePrice + (taxNum(yr,'basisClosing')||0));
+    const basis = cost * (1 - ctx.landPct) * ctx.pct;
+    const placed = maxStr(ctx.start, ctx.purchaseDate || ctx.start);
+    items.push({ name:'House (building only, rental share)', placed, cost, share:(1-ctx.landPct)*ctx.pct, basis, kind:'27.5', amount: straightLine275(basis, placed, ctx.end, yr) });
+  }
+  entries.filter(e => DEPRECIABLE_CATS.includes(e.category) && getYear(e.date) <= yr).forEach(e => {
+    const share = e.taxUse === 'rental' ? 1 : e.taxUse === 'personal' ? 0 : ctx.pct;
+    const placed = maxStr(e.date, ctx.start), basis = e.amount * share;
+    if (!share || getYear(placed) > yr || (ctx.end && placed > ctx.end)) return;
+    const bonus = e.category === 'Appliances & Furniture';
+    items.push({ name:e.desc || e.category, placed, cost:e.amount, share, basis, kind: bonus ? 'bonus' : '27.5',
+      amount: bonus ? (getYear(placed) === yr ? basis : 0) : straightLine275(basis, placed, ctx.end, yr) });
+  });
+  return items;
+}
+
+// ── The whole return, for one year ────────────────────────────────
+function computeTax(yr, depth = 0) {
+  const R = Math.round;
+  const yrStart = `${yr}-01-01`, yrEnd = `${yr}-12-31`;
+  const yrEntries = entries.filter(e => getYear(e.date) === yr);
+  const alloc = allocation(yr), pct = alloc.pct;
+
+  const firstRent = entries.filter(e => e.category === 'Rental Income').map(e => e.date).sort()[0];
+  const start = taxVal(yr,'rentalStart') || firstRent || null;
+  const end = taxVal(yr,'rentalEnd') || null;
+  const purchaseDate = taxVal(yr,'purchaseDate') || null;
+  const rentFrom = start ? maxStr(start, yrStart) : null, rentTo = end ? minStr(end, yrEnd) : yrEnd;
+  const rentDays = start ? daysInclusive(rentFrom, rentTo) : 0;
+  const ownedDays = daysInclusive(maxStr(purchaseDate || rentFrom || yrStart, yrStart), yrEnd);
+  const timeFrac = ownedDays ? Math.min(1, rentDays / ownedDays) : 0;
+
+  // Everyday bills: each logged entry × its rental share
+  const detail = [];
+  yrEntries.forEach(e => {
+    if (isIncome(e.category) || NOT_DEDUCTIBLE_CATS.includes(e.category) || DEPRECIABLE_CATS.includes(e.category)) return;
+    if (e.category === 'Property Tax' && taxNum(yr,'propTax') !== undefined) return;       // year-end total replaces these
+    if (e.category === 'Homeowners Insurance' && taxNum(yr,'insurance') !== undefined) return;
+    const inRental = start && e.date >= start && (!end || e.date <= end);
+    const share = e.taxUse === 'rental' ? 1 : e.taxUse === 'personal' || !inRental ? 0
+      : UTILITY_CATS.includes(e.category) ? alloc.utilPct : pct;
+    detail.push({ date:e.date, category:e.category, desc:e.desc, amount:e.amount, share, rental:e.amount*share, line:SCH_E_LINE[e.category] || 19, direct:e.taxUse === 'rental' });
   });
 
-  // Compute combined escrow total (all three escrow-related categories)
-  const escrowTotal = ESCROW_CATS.reduce((s, c) => s + (catBreakdown[c] || 0), 0);
+  // Whole-year items: total × rental share × part of the year it was a rental
+  const annual = (name, line, amount, source) => {
+    if (amount) detail.push({ date:'Full year', category:name, desc:source, amount, share:pct*timeFrac, rental:amount*pct*timeFrac, line, direct:false });
+  };
+  const interestIn = taxNum(yr,'interest1098');
+  const interest = interestIn ?? estimateInterest(yr);
+  annual('Mortgage interest', 12, interest, interestIn !== undefined ? 'Form 1098, box 1' : 'Estimated from your loan terms');
+  annual('Property tax', 16, taxNum(yr,'propTax'), 'Actually paid to the tax office');
+  annual('Homeowners insurance', 9, taxNum(yr,'insurance'), 'Actually paid to the insurer');
 
-  const incomeRows = Object.entries(catBreakdown)
-    .filter(([c]) => isIncome(c))
-    .sort((a,b) => b[1]-a[1])
-    .map(([c,v]) => `<div class="breakdown-row"><span class="breakdown-label">${catMeta(c).icon} ${c}</span><span class="breakdown-val" style="color:var(--accent)">${fmt(v)}</span></div>`).join('');
+  // Loan costs are spread over the 30-year loan
+  const loanCosts = taxNum(yr,'loanCosts') || 0;
+  const loanFrom = purchaseDate || (settings.loanStart ? settings.loanStart + '-01' : null);
+  let amortMonths = 0;
+  if (loanCosts && loanFrom && yr >= getYear(loanFrom) && yr < getYear(loanFrom) + 30) amortMonths = yr === getYear(loanFrom) ? 13 - Number(loanFrom.slice(5,7)) : 12;
+  const amortTotal = loanCosts / 360 * amortMonths;
+  annual('Loan cost amortization', 19, amortTotal, '1/360 per month');
 
-  // Build expense rows — group escrow cats under a combined header
-  const shownEscrow = Object.keys(catBreakdown).filter(c => isEscrow(c));
-  const expRows = Object.entries(catBreakdown)
-    .filter(([c]) => !isIncome(c) && !isEscrow(c))
-    .sort((a,b) => b[1]-a[1])
-    .map(([c,v]) => `<div class="breakdown-row"><span class="breakdown-label">${catMeta(c).icon} ${c}</span><span class="breakdown-val" style="color:var(--red)">${fmt(v)}</span></div>`)
-    .join('') +
-    (shownEscrow.length ? `
-      <div class="breakdown-row" style="border-top:1px dashed var(--paper3);margin-top:4px;padding-top:8px">
-        <span class="breakdown-label fw6">🏛️ Escrow Total (Tax + Insurance)</span>
-        <span class="breakdown-val" style="color:var(--red)">${fmt(escrowTotal)}</span>
-      </div>
-      ${shownEscrow.map(c => `
-        <div class="breakdown-row" style="padding-left:16px">
-          <span class="breakdown-label" style="color:var(--ink3);font-size:.8rem">${catMeta(c).icon} ${c}</span>
-          <span class="breakdown-val" style="color:var(--red);font-size:.85rem">${fmt(catBreakdown[c])}</span>
-        </div>`).join('')}` : '');
+  const rents = R(yrEntries.filter(e => isIncome(e.category) && e.taxUse !== 'personal').reduce((s,e) => s + e.amount, 0));
+  const full = {}; for (let l = 5; l <= 19; l++) full[l] = R(detail.filter(d => d.line === l).reduce((s,d) => s + d.rental, 0));
 
+  const landV = taxNum(yr,'landValue'), totV = taxNum(yr,'totalValue');
+  const landPct = landV >= 0 && totV > 0 && landV <= totV ? landV / totV : null;
+  const assets = schedule4562(yr, { start, end, purchaseDate, pct, landPct }).map(a => ({ ...a, amount:R(a.amount) }));
+  const depNow = R(assets.reduce((s,a) => s + a.amount, 0));
+  full[18] = depNow;
+
+  // Income side (device-only). Blank wages means "not entered", not zero.
+  const p = taxPrivate[yr] || {};
+  const status = p.status || 'single';
+  const hasIncome = p.wages !== undefined && p.wages !== '';
+  const num = k => R(parseFloat(p[k]) || 0);
+  const otherAGI = num('wages') + num('interest') + num('dividends');
+
+  // Unused amounts brought in from last year
+  const prior = depth < 40 && yrHasRental(yr - 1) ? computeTax(yr - 1, depth + 1).carry : { op:0, dep:0, pal:0 };
+  // Personal half → Schedule A
+  const taxesPaid = taxNum(yr,'propTax') ?? yrEntries.filter(e => e.category === 'Property Tax').reduce((s,e) => s + e.amount, 0);
+  const rentalOf = (l, cat) => detail.filter(d => d.line === l && d.category.toLowerCase() === cat).reduce((s,d) => s + d.rental, 0);
+  const T = taxTable(yr), half = status === 'mfs' ? 2 : 1;
+  const scheduleA = agi => {
+    const cap = Math.max(T.salt.floor/half, T.salt.cap/half - .3 * Math.max(0, agi - T.salt.phase/half));
+    const a = { l5a:num('stateTax'), l5b:R(Math.max(0, taxesPaid - rentalOf(16,'property tax'))), l8a:R(interest - rentalOf(12,'mortgage interest')), giftsPaid:num('gifts') };
+    a.l5d = a.l5a + a.l5b; a.l5e = R(Math.min(a.l5d, cap));
+    a.giftFloor = Math.min(a.giftsPaid, R(Math.max(0, agi) * .005)); a.gifts = a.giftsPaid - a.giftFloor;
+    a.total = a.l5e + a.l8a + a.gifts; a.standard = T.std[status]; a.itemize = a.total > a.standard;
+    return a;
+  };
+  const itemize = scheduleA(otherAGI).itemize;
+
+  const home = taxVal(yr,'dwelling') !== 'unit';
+  const lines = { ...full };
+  const carry = { op:0, dep:0, pal:0 };
+  let limited = false, other19 = 0;
+
+  if (home) {
+    // §280A / Pub. 527 Worksheet 5-1: advertising, agent and legal fees first (plus interest and
+    // taxes, but only for people who itemize), then operating costs, then depreciation.
+    // The last two cannot create a loss; what is left over carries to next year.
+    const directBy = {}; detail.filter(d => d.direct).forEach(d => directBy[d.line] = (directBy[d.line]||0) + d.rental);
+    const first = {}; for (let l = 5; l <= 19; l++) first[l] = l === 18 ? 0 : itemize && [12,16].includes(l) ? full[l] : [5,8,10,11].includes(l) ? Math.min(full[l], R(directBy[l]||0)) : 0;
+    const sum = o => Object.values(o).reduce((s,v) => s + v, 0);
+    let room = Math.max(0, rents - sum(first));
+    const opTotal = sum(full) - full[18] - sum(first) + prior.op;
+    const opAllowed = Math.min(opTotal, room);
+    carry.op = opTotal - opAllowed; room -= opAllowed;
+    const depTotal = full[18] + prior.dep;
+    lines[18] = Math.min(depTotal, room);
+    carry.dep = depTotal - lines[18];
+    if (opAllowed < opTotal) {
+      const f = opAllowed / opTotal; let used = 0;
+      for (let l = 5; l < 19; l++) if (l !== 18) { const v = Math.floor((full[l] - first[l]) * f); lines[l] = first[l] + v; used += v; }
+      lines[19] = first[19] + opAllowed - used;
+    } else { lines[19] += prior.op; other19 = prior.op; }
+    limited = carry.op + carry.dep > 0;
+  }
+
+  const totalExp = Object.values(lines).reduce((s,v) => s + v, 0);
+  const net = rents - totalExp;
+
+  // Passive-loss limit (Form 8582) — only for a separate unit; a home rental is under §280A instead
+  let result = net, f8582 = null;
+  if (!home) {
+    const combined = net - prior.pal;
+    const allowance = status === 'mfs' ? 0 : Math.max(0, Math.min(25000, R((150000 - otherAGI) / 2)));
+    result = Math.max(combined, -allowance);
+    carry.pal = result - combined;
+    const required = combined < 0 && (prior.pal > 0 || otherAGI > 100000 || -net > 25000 || status === 'mfs');
+    f8582 = { required, l1a:Math.max(net,0), l1b:Math.max(-net,0), l1c:prior.pal, l1d:combined, l4:Math.max(-combined,0),
+      l5:150000, l6:otherAGI, l7:Math.max(0,150000-otherAGI), l8:allowance, l9:Math.min(Math.max(-combined,0), allowance), allowed:Math.max(net,0) + Math.min(Math.max(-combined,0), allowance) };
+  }
+  const line22 = result - Math.max(net, 0); // zero or negative
+
+  const agi = otherAGI + result, A = { ...scheduleA(agi), itemize };
+  const deduction = itemize ? A.total : A.standard;
+  const charity = itemize ? 0 : Math.min(num('gifts'), status === 'mfj' ? 2000 : 1000); // Form 1040 line 12f, cash gifts
+  const taxable = Math.max(0, agi - deduction - charity);
+  const tax = R(bracketTax(taxable, T.top[status]));
+  const without = R(bracketTax(Math.max(0, otherAGI - deduction - charity), T.top[status]));
+  const F1040 = { wages:num('wages'), interest:num('interest'), dividends:num('dividends'), rental:result, total:agi, agi, deduction, charity, taxable, tax, withheld:num('withheld'), balance:tax - num('withheld') };
+
+  const cash = c => yrEntries.filter(e => e.category === c).reduce((s,e) => s + e.amount, 0);
+  const newThisYear = assets.filter(a => getYear(a.placed) === yr);
+  return { yr, alloc, start, end, purchaseDate, rentDays, ownedDays, timeFrac, home, detail, rents, full, lines, other19, totalExp, net, line22, result, limited, prior, carry,
+    assets, depNow, landPct, f8582, interest, interestEstimated: interestIn === undefined, taxesPaid, insurancePaid: taxNum(yr,'insurance') ?? cash('Homeowners Insurance'),
+    escrow: cash('Escrow (Tax + Insurance)'), principalAndInterest: cash('Mortgage (P&I)'),
+    amort: { cost:loanCosts, date:loanFrom, share:pct*timeFrac, amount:R(amortTotal*pct*timeFrac), first: !!loanFrom && getYear(loanFrom) === yr && amortMonths > 0 },
+    f4562: { required: newThisYear.length > 0 || (amortMonths > 0 && getYear(loanFrom) === yr), newThisYear, older: R(assets.filter(a => getYear(a.placed) < yr).reduce((s,a) => s + a.amount, 0)) },
+    A, F1040, status, hasIncome, table:T, rentalTax: hasIncome ? tax - without : R(result * taxRate / 100) };
+}
+function yrHasRental(yr) { return entries.some(e => getYear(e.date) === yr && e.category === 'Rental Income'); }
+
+// ── "Before you file" checklist, rebuilt from saved data every time ──
+function taxChecklist(t) {
+  const out = [], yr = t.yr, add = (level, text, id) => out.push({ level, text, id });
+  if (!t.alloc.confirmed) add('need', 'Choose a rental percentage in the estimator. Using 2/3 until you do.');
+  if (!t.purchaseDate) add('need', 'Enter the date you closed on the house.');
+  if (!taxVal(yr,'rentalStart')) add('need', `Confirm the date it was first available to rent.${t.start ? ` Using your first rent entry (${t.start}).` : ''}`);
+  if (t.landPct === null) add('need', 'Enter land and total value from your appraisal district notice. Depreciation of the house is left out until you do.');
+  if (t.interestEstimated) add('need', `Enter mortgage interest from Form 1098. Using an estimate of ${fmt(t.interest)}.`);
+  if (!t.taxesPaid) add('need', `Enter property tax actually paid. Escrow deposits${t.escrow ? ` (${fmt(t.escrow)} logged)` : ''} are not deductible by themselves.`);
+  if (!t.insurancePaid) add('need', 'Enter homeowners insurance actually paid, including any premium paid at closing.');
+  if (!splitAddress(settings.address).zip) add('need', 'Enter the property address in Settings as: street, city, state ZIP.');
+  if (t.home && t.rentDays > 0 && t.rentDays < 15) add('info', 'Rented fewer than 15 days in your own home: this rent is generally not reported at all.');
+  if (t.home) add('info', 'Schedule E line 2: personal-use days are left blank because you live there. Confirm how to report them, and answer questions A and B.');
+  if (t.A.itemize && t.A.l5a) add('info', 'Schedule A line 5a: tick the box if the amount is sales tax rather than income tax.');
+  if (!t.hasIncome) add('info', 'Add your W-2 income to fill in the rest of Form 1040. Optional.');
+  if (!t.table.exact) add('need', `${yr} tax brackets are not in the app yet. Using ${t.table.year} figures.`);
+  if (!t.home && t.status === 'mfs' && t.net < 0) add('info', 'Married filing separately: the loss is held back. If you lived apart all year, ask a CPA about the $12,500 allowance.');
+
+  // Same month + category + amount + same words = probably logged twice
+  const seen = {}, words = s => (s||'').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).sort().join(' ');
+  entries.filter(e => getYear(e.date) === yr).slice().sort((a,b) => a.date.localeCompare(b.date)).forEach(e => {
+    const key = [getMonthKey(e.date), e.category, e.amount, words(e.desc)].join('|');
+    if (seen[key]) add('warn', `Possible duplicate: ${e.desc} ${fmt(e.amount)} on ${seen[key].date} and ${e.date}.`, e.id);
+    else seen[key] = e;
+  });
+
+  // Regular bills with a month missing
+  const thisMonth = todayMonthKey();
+  ['Rental Income','Mortgage (P&I)',...UTILITY_CATS].forEach(c => {
+    const have = new Set(entries.filter(e => e.category === c && getYear(e.date) === yr).map(e => getMonthKey(e.date)));
+    if (have.size < 2) return;
+    const first = [...have].sort()[0], gaps = [];
+    for (let m = Number(first.slice(5)); m <= 12; m++) {
+      const k = `${yr}-${String(m).padStart(2,'0')}`;
+      if (k < thisMonth && !have.has(k)) gaps.push(new Date(yr, m-1, 1).toLocaleString('en-US',{month:'short'}));
+    }
+    if (gaps.length) add('warn', `${c}: nothing logged for ${gaps.join(', ')}.`);
+  });
+  return out;
+}
+
+// ══════════════════════════════════════════════════════════════════
+// TAX SCREEN
+// ══════════════════════════════════════════════════════════════════
+let taxYear = new Date().getFullYear();
+let _taxFiles = []; // object URLs from the last "Generate"
+let _taxDrafts = []; // forms the IRS had only published as drafts
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pctStr = f => (f * 100).toFixed(1).replace(/\.0$/, '') + '%';
+const money = n => n < 0 ? `(${fmt0(n)})` : fmt0(n);
+
+function renderTax() {
+  const years = [...new Set([...allYears(), taxYear])].sort();
+  document.getElementById('tax-year-tabs').innerHTML = years.map(y =>
+    `<button class="tab-pill ${y===taxYear?'active':''}" onclick="setTaxYear(${y})">${y}</button>`).join('');
+  renderTaxInputs();
+  renderTaxYear();
+}
+
+function setTaxYear(y) { taxYear = y; clearTaxFiles(); renderTax(); }
+
+// One labelled input bound to taxData (synced) or taxPrivate (device only)
+function taxField(key, label, { type='number', ph='', hint='', store='data', options } = {}) {
+  const v = store === 'data' ? taxVal(taxYear, key) : taxPrivate[taxYear]?.[key];
+  const bind = `id="tx-${key}" onchange="setTaxField('${store}','${key}',this.value,true)"`;
+  const input = options
+    ? `<select class="form-select" ${bind}>${options.map(([k,l]) => `<option value="${k}" ${k===(v||options[0][0])?'selected':''}>${l}</option>`).join('')}</select>`
+    : `<input class="form-input" type="${type}" ${type==='number'?'inputmode="decimal" min="0" step="any"':''} ${bind} oninput="setTaxField('${store}','${key}',this.value)" placeholder="${ph}" value="${esc(v)}">`;
+  return `<div class="form-group"><label class="form-label" for="tx-${key}">${label}</label>${input}${hint?`<div class="text-muted tax-hint">${hint}</div>`:''}</div>`;
+}
+
+function setTaxField(store, key, value, done = false) {
+  const target = store === 'data' ? taxData : taxPrivate;
+  (target[taxYear] = target[taxYear] || {})[key] = value;
+  clearTaxFiles();
+  if (store === 'data') {
+    saveAll();
+    if (done) pushToGitHub();
+  } else DB.save('pt_taxprivate', taxPrivate); // deliberately not part of saveAll / GitHub sync
+  renderTaxYear();
+}
+
+function chooseAllocation(method) { setTaxField('data', 'allocMethod', method, true); }
+
+function saveTaxRate(v) {
+  const r = parseFloat(v);
+  if (isNaN(r) || r < 0 || r > 60) return;
+  taxRate = r; saveAll(); renderTaxYear();
+}
+
+function renderTaxInputs() {
+  const f = taxField, priv = { store:'private' };
+  document.getElementById('tax-inputs').innerHTML = `
+    <div class="section-label">Rental allocation estimator</div>
+    <div class="card"><div class="card-body">
+      <p class="text-muted tax-hint" style="margin-bottom:12px">Fill in what you know, then tap the percentage you want to use. It splits every shared bill.</p>
+      <div class="form-row">${f('rentedRooms','Rooms rented out',{ph:'2'})}${f('totalRooms','Total rooms',{ph:'3'})}</div>
+      <div class="form-row">${f('rentedSqft','Rented rooms (sq ft)')}${f('totalSqft','Whole house (sq ft)')}</div>
+      <div class="form-row">${f('tenants','Number of tenants',{ph:'2'})}${f('people','Total people, with you',{ph:'3'})}</div>
+      <div class="form-row">${f('sharedSqft','Common areas (sq ft)')}${f('customPct','Or your own %')}</div>
+      <div id="tax-alloc"></div>
+      <div style="margin-top:12px">${f('utilMethod','Split utilities by',{options:[['same','Same percentage as above'],['people','Number of people']]})}</div>
+    </div></div>
+
+    <div class="section-label">Property facts (enter once)</div>
+    <div class="card"><div class="card-body">
+      <div class="form-row">${f('purchaseDate','Closing date',{type:'date'})}${f('rentalStart','First available to rent',{type:'date'})}</div>
+      ${f('dwelling','What do you rent out?',{options:[['home','Rooms in the home I live in'],['unit','A separate unit (own kitchen, bath and entrance)']],hint:'For rooms in your home, the app takes the cautious reading: no rental loss, and unused costs carry to next year. A separate unit follows the Form 8582 loss rules.'})}
+      <div class="form-row">${f('landValue','Land value ($)')}${f('totalValue','Land + building ($)')}</div>
+      <div class="text-muted tax-hint" style="margin:-6px 0 12px">Both from your county appraisal district notice. Only the building can be depreciated.</div>
+      <div class="form-row">${f('basisClosing','Closing costs added to basis ($)')}${f('loanCosts','Loan costs ($)')}</div>
+      <div class="text-muted tax-hint" style="margin:-6px 0 12px">From your closing statement. Basis: title, recording, survey and legal fees. Loan: origination and lender fees. Leave out prepaid taxes, insurance and interest.</div>
+      ${f('rentalEnd','Stopped renting on (only if you stopped)',{type:'date'})}
+    </div></div>
+
+    <div class="section-label">${taxYear} year-end numbers</div>
+    <div class="card"><div class="card-body">
+      ${f('interest1098','Mortgage interest ($)',{hint:'Form 1098, box 1. Whole house; the app splits it.'})}
+      <div class="form-row">${f('propTax','Property tax paid ($)')}${f('insurance','Home insurance paid ($)')}</div>
+      <div class="text-muted tax-hint" style="margin-top:-6px">Whole-house amounts your lender paid out of escrow, from its year-end statement, plus anything you paid yourself. These replace logged property tax and insurance entries.</div>
+    </div></div>
+
+    <div class="section-label">Your income (optional)</div>
+    <div class="card"><div class="card-body">
+      <p class="text-muted tax-hint" style="margin-bottom:12px">🔒 Stays on this device. It is never sent to GitHub.</p>
+      ${f('name','Name on the return',{...priv,type:'text'})}
+      ${f('status','Filing status',{...priv,options:[['single','Single'],['mfj','Married filing jointly'],['mfs','Married filing separately'],['hoh','Head of household']]})}
+      <div class="form-row">${f('wages','Wages ($)',{...priv,hint:'W-2, box 1'})}${f('withheld','Federal tax withheld ($)',{...priv,hint:'W-2, box 2'})}</div>
+      <div class="form-row">${f('interest','Taxable interest ($)',priv)}${f('dividends','Ordinary dividends ($)',priv)}</div>
+      <div class="form-row">${f('stateTax','State income or sales tax ($)',priv)}${f('gifts','Gifts to charity ($)',priv)}</div>
+      <div class="form-group" style="margin-bottom:0"><label class="form-label" for="tax-rate-input">Marginal rate % (used until wages are entered)</label>
+        <input type="number" inputmode="decimal" class="form-input" id="tax-rate-input" min="0" max="60" step="0.1" value="${taxRate}" onchange="saveTaxRate(this.value)"></div>
+    </div></div>`;
+}
+
+const taxRow = (label, val, strong) => `<div class="breakdown-row"${strong?' style="border-top:2px solid var(--ink)"':''}><span class="breakdown-label ${strong?'fw6':''}">${label}</span><span class="breakdown-val">${val}</span></div>`;
+
+function renderTaxYear() {
+  const t = computeTax(taxYear), list = taxChecklist(t);
+  const needs = list.filter(i => i.level === 'need').length;
+
+  document.getElementById('tax-status').innerHTML = list.length
+    ? `${needs ? `${needs} number${needs>1?'s':''} still needed` : 'All required numbers are in'}${list.length > needs ? ` · ${list.length-needs} to review` : ''}`
+    : 'Everything is filled in.';
+
+  document.getElementById('tax-check').innerHTML = list.length ? `
+    <details class="card"><summary class="card-header"><span class="card-title">Before you file</span><span class="card-badge" style="background:var(--gold2);color:var(--gold)">${list.length}</span></summary>
+      <div class="card-body">${list.map(i => `<div class="breakdown-row" style="justify-content:flex-start;gap:10px;align-items:flex-start${i.id?';cursor:pointer':''}" ${i.id?`onclick="openEntry('${esc(i.id)}')"`:''}>
+        <span>${{need:'✏️',warn:'⚠️',info:'💡'}[i.level]}</span><span class="breakdown-label">${esc(i.text)}${i.id?' <b>Open</b>':''}</span></div>`).join('')}</div></details>` : '';
+
+  document.getElementById('tax-alloc').innerHTML = ['sqft','rooms','shared','custom'].map(k => {
+    const o = t.alloc.opts[k], on = t.alloc.confirmed && t.alloc.method === k;
+    return `<button type="button" class="alloc-opt ${on?'on':''}" aria-pressed="${on}" ${o.pct===null?'disabled':''} onclick="chooseAllocation('${k}')">
+      <span><b>${o.label}</b><small>${o.note}</small></span><span class="serif">${o.pct===null?'—':pctStr(o.pct)}</span></button>`;
+  }).join('') + (t.alloc.opts.people !== null ? `<div class="text-muted tax-hint">By number of people: ${pctStr(t.alloc.opts.people)} (can be used for utilities)</div>` : '');
+
+  const F = t.F1040;
   document.getElementById('tax-content').innerHTML = `
-    <div class="card">
-      <div class="card-header"><span class="card-title">${yr} Summary</span></div>
+    <div class="card"><div class="card-header"><span class="card-title">${t.yr} rental result</span><span class="card-badge" style="background:var(--accent2);color:var(--accent)">${pctStr(t.alloc.pct)} rental</span></div>
       <div class="card-body">
-        <div class="breakdown-row"><span class="breakdown-label fw6">Gross Rental Income</span><span class="breakdown-val" style="color:var(--accent)">${fmt(totalIncome)}</span></div>
-        <div class="breakdown-row"><span class="breakdown-label fw6">Total Expenses</span><span class="breakdown-val" style="color:var(--red)">(${fmt(totalExp)})</span></div>
-        <div class="breakdown-row" style="border-top:2px solid var(--ink);padding-top:12px">
-          <span class="breakdown-label fw6">Net Taxable Income</span>
-          <span class="breakdown-val serif" style="font-size:1.1rem;color:${net>=0?'var(--accent)':'var(--red)'};">${net<0?'('+fmt(-net)+')':fmt(net)}</span>
-        </div>
-        <div class="breakdown-row">
-          <span class="breakdown-label fw6">Est. Tax Owed (${(rate*100).toFixed(1)}%)</span>
-          <span class="breakdown-val" style="color:var(--red)">${taxOwed>0?fmt(taxOwed):'—'}</span>
-        </div>
-      </div>
-    </div>
+        ${taxRow('Rent received', fmt0(t.rents))}
+        ${taxRow('Deductible costs', fmt0(t.totalExp - t.lines[18]))}
+        ${taxRow('Depreciation', t.landPct === null ? 'Needs land value' : fmt0(t.lines[18]))}
+        ${taxRow('Taxable rental income', money(t.result), true)}
+        ${taxRow(t.hasIncome ? 'Federal tax from the rental' : `Federal tax from the rental at ${taxRate}%`, money(t.rentalTax))}
+        ${t.carry.op + t.carry.dep + t.carry.pal ? taxRow('Unused costs carried to next year', fmt0(t.carry.op + t.carry.dep + t.carry.pal)) : ''}
+      </div></div>
 
-    <div class="section-label">Income Breakdown</div>
-    <div class="card"><div class="card-body">${incomeRows || '<div class="text-muted" style="text-align:center;padding:12px 0">No income logged</div>'}</div></div>
+    <div class="section-label">Form lines</div>
+    ${formLines(t).map(form => `<details class="card"><summary class="card-header"><span class="card-title">${form.name}</span><span class="text-muted">${form.status}</span></summary>
+      <div class="card-body">${form.rows.map(([line,label,val]) => taxRow(`${line ? `<b>${line}</b> ` : ''}${esc(label)}`, typeof val === 'number' ? money(val) : esc(val))).join('')}</div></details>`).join('')}`;
+}
 
-    <div class="section-label">Expense Breakdown</div>
-    <div class="card"><div class="card-body">${expRows || '<div class="text-muted" style="text-align:center;padding:12px 0">No expenses logged</div>'}</div></div>
-  `;
+// Every form as [line, label, value] rows: feeds the screen and the spreadsheet
+function formLines(t) {
+  const A = t.A, F = t.F1040, L = t.lines, out = [];
+  out.push({ name:'Schedule E', status:'File this', rows:[
+    ['1a','Property address', settings.address || 'Add in Settings'], ['1b','Property type','1 (single family)'],
+    ['2','Fair rental days / personal use days', `${t.rentDays} / ${t.home ? 'left blank' : 0}`],
+    ['3','Rents received', t.rents],
+    ...Object.keys(SCH_E_LABEL).filter(l => L[l]).map(l => [l, SCH_E_LABEL[l], L[l]]),
+    ['20','Total expenses', t.totalExp], ['21','Income or loss', t.net],
+    ...(t.line22 ? [['22','Deductible rental loss after limitation', t.line22]] : []),
+    ['26','Total rental income or loss → Schedule 1, line 5', t.result] ]});
+  const rows62 = t.assets.map(a => ['', `${a.name}: basis ${fmt0(a.basis)}, in service ${a.placed}, ${a.kind === 'bonus' ? '100% first year' : '27.5 yr'}`, a.amount]);
+  out.push({ name:'Form 4562', status: t.f4562.required ? 'File this' : 'Not required', rows:[ ...rows62,
+    ['22','Total depreciation', t.depNow], ]});
+  if (t.amort.amount) out.push({ name:'Form 4562-B', status: t.amort.first ? 'File this' : 'Not required', rows:[['3','Loan cost amortization, rental share', t.amort.amount]] });
+  out.push({ name:'Schedule A', status: A.itemize ? 'Itemize' : 'Standard is better', rows:[
+    ['5a','State income or sales tax', A.l5a], ['5b','Personal share of property tax', A.l5b], ['5e','State and local taxes after cap', A.l5e],
+    ['8a','Personal share of mortgage interest', A.l8a], ['15','Charity after 0.5% floor', A.gifts],
+    ['18','Total itemized', A.total], ['','Standard deduction', A.standard] ]});
+  const P = t.f8582;
+  out.push({ name:'Form 8582', status: P?.required ? 'File this' : 'Not required', rows: P ? [
+    ['1a','Net income', P.l1a], ['1b','Net loss', -P.l1b], ['1c','Prior-year unallowed losses', -P.l1c], ['1d','Combined', P.l1d],
+    ['6','Modified adjusted gross income', P.l6], ['9','Special allowance used', P.l9], ['11','Losses allowed', P.allowed], ['','Carried to next year', t.carry.pal] ]
+    : [['','Rooms in your own home follow the home-use limit instead (Pub. 527, Worksheet 5-1)',''], ['','Operating costs carried to next year', t.carry.op], ['','Depreciation carried to next year', t.carry.dep]] });
+  out.push({ name:'Form 1040', status: t.hasIncome ? 'Estimate' : 'Rental line only', rows: t.hasIncome ? [
+    ['1a','Wages', F.wages], ['2b','Taxable interest', F.interest], ['3b','Ordinary dividends', F.dividends], ['8','From Schedule 1 (rental)', F.rental],
+    ['11a','Adjusted gross income', F.agi], ['12e', A.itemize ? 'Itemized deductions' : 'Standard deduction', F.deduction], ...(F.charity ? [['12f','Charity without itemizing', F.charity]] : []), ['15','Taxable income', F.taxable],
+    ['16','Income tax', F.tax], ['25a','Federal tax withheld', F.withheld], [F.balance > 0 ? '37' : '34', F.balance > 0 ? 'Estimated amount owed' : 'Estimated refund', Math.abs(F.balance)] ]
+    : [['8','From Schedule 1 (rental)', F.rental]] });
+  return out;
+}
+
+// ── Generate button ───────────────────────────────────────────────
+function clearTaxFiles() {
+  _taxFiles.forEach(f => URL.revokeObjectURL(f.url)); _taxFiles = [];
+  const el = document.getElementById('tax-files'); if (el) el.innerHTML = '';
+}
+
+async function generateTaxPackage() {
+  const btn = document.getElementById('tax-generate');
+  btn.disabled = true; btn.textContent = 'Generating…';
+  clearTaxFiles();
+  const t = computeTax(taxYear), errors = [];
+  const add = (blob, name, label) => _taxFiles.push({ url:URL.createObjectURL(blob), name, label });
+  try { add(await buildTaxPDF(t), `tax_forms_${t.yr}.pdf`, '📄 Tax forms (PDF)'); }
+  catch (e) { console.error(e); errors.push(`Forms: ${e.message}`); }
+  try { add(buildTaxXLSX(t), `tax_worksheet_${t.yr}.xlsx`, '📊 Tax spreadsheet (Excel)'); }
+  catch (e) { console.error(e); errors.push(`Spreadsheet: ${e.message}`); }
+  document.getElementById('tax-files').innerHTML =
+    _taxFiles.map(f => `<a class="btn btn-ghost tax-file" href="${f.url}" download="${f.name}" target="_blank">${f.label}</a>`).join('') +
+    (_taxFiles.some(f => f.name.endsWith('.pdf')) ? `<p class="text-muted tax-hint">Social Security numbers are left blank for you to type in.${_taxDrafts.length ? ` The IRS has not released the final ${t.yr} ${_taxDrafts.join(', ')} yet, so ${_taxDrafts.length > 1 ? 'those pages are' : 'that page is'} marked DRAFT and cannot be filed.` : ''}</p>` : '') +
+    errors.map(e => `<p class="tax-hint" style="color:var(--red);margin-top:8px">${esc(e)}</p>`).join('');
+  btn.disabled = false; btn.textContent = 'Generate tax forms';
+}
+
+function buildTaxXLSX(t) {
+  if (typeof XLSX === 'undefined') throw new Error('still loading, or you are offline. Try again in a moment.');
+  const wb = XLSX.utils.book_new();
+  const sheet = (name, rows, widths) => {
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws['!cols'] = widths.map(wch => ({ wch }));
+    XLSX.utils.book_append_sheet(wb, ws, name);
+    return ws;
+  };
+  const numFmt = (ws, col, from, to, z) => { for (let r = from; r <= to; r++) { const c = ws[col + r]; if (c && c.t === 'n') c.z = z; } };
+
+  const forms = [[`${t.yr} tax worksheet`, '', ''], [settings.address || '', '', `Created ${now()}`], []];
+  formLines(t).forEach(f => forms.push([f.name.toUpperCase(), f.status, ''], ['Line','Description','Amount'], ...f.rows, []));
+  numFmt(sheet('Form Lines', forms, [16,62,16]), 'C', 1, forms.length, '#,##0;(#,##0)');
+
+  // Live formulas, so changing a percentage in the sheet updates the total
+  const det = [['Date','Category','Description','Sch. E line','Total paid','Rental %','Rental share']];
+  t.detail.slice().sort((a,b) => a.line - b.line || a.date.localeCompare(b.date)).forEach(d => {
+    const r = det.length + 1;
+    det.push([d.date, d.category, d.desc || '', d.line, d.amount, d.share, { t:'n', f:`E${r}*F${r}`, v:d.rental }]);
+  });
+  const last = det.length;
+  det.push(['','','TOTAL','','','', { t:'n', f: last > 1 ? `SUM(G2:G${last})` : '0', v:t.detail.reduce((s,d) => s + d.rental, 0) }]);
+  const ws = sheet('Expense Detail', det, [12,24,38,11,12,10,13]);
+  numFmt(ws,'E',2,det.length,'#,##0.00'); numFmt(ws,'F',2,det.length,'0.0%'); numFmt(ws,'G',2,det.length,'#,##0.00');
+
+  const inc = [['Date','Category','Description','Amount'], ...entries.filter(e => getYear(e.date) === t.yr && isIncome(e.category) && e.taxUse !== 'personal').sort((a,b) => a.date.localeCompare(b.date)).map(e => [e.date, e.category, e.desc || '', e.amount])];
+  inc.push(['','','TOTAL', { t:'n', f: inc.length > 1 ? `SUM(D2:D${inc.length})` : '0', v:inc.slice(1).reduce((s,r) => s + r[3], 0) }]);
+  numFmt(sheet('Rental Income', inc, [12,18,38,13]), 'D', 2, inc.length, '#,##0.00');
+
+  const dep = [['Asset','In service','Cost','Depreciable rental %','Rental basis','Method',`${t.yr} depreciation`],
+    ...t.assets.map(a => [a.name, a.placed, a.cost, a.share, a.basis, a.kind === 'bonus' ? '100% bonus' : '27.5 yr S/L, mid-month', a.amount])];
+  const wd = sheet('Depreciation', dep, [40,12,13,20,14,24,18]);
+  ['C','E','G'].forEach(c => numFmt(wd,c,2,dep.length,'#,##0.00')); numFmt(wd,'D',2,dep.length,'0.0%');
+
+  const al = [['Method','Rental %','Used'], ...['sqft','rooms','shared','custom'].map(k => [t.alloc.opts[k].label, t.alloc.opts[k].pct ?? 'Not filled in', t.alloc.confirmed && t.alloc.method === k ? 'Yes' : '']),
+    [], ['Percentage used', t.alloc.pct, t.alloc.confirmed ? '' : 'Default, not confirmed'], ['Utilities percentage', t.alloc.utilPct], ['Share of ownership days rented', t.timeFrac, `${t.rentDays} of ${t.ownedDays} days`]];
+  numFmt(sheet('Allocation', al, [40,14,26]), 'B', 2, al.length, '0.0%');
+
+  const list = taxChecklist(t);
+  sheet('To Check', [['Type','Item'], ...(list.length ? list.map(i => [{need:'Needed',warn:'Review',info:'Optional'}[i.level], i.text]) : [['','Nothing outstanding']])], [12,120]);
+  return new Blob([XLSX.write(wb, { bookType:'xlsx', type:'array' })], { type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+
+// ══════════════════════════════════════════════════════════════════
+// IRS FORMS — fills the official blank PDFs kept in tax-forms/<year>/
+// ══════════════════════════════════════════════════════════════════
+// Uses <form>.pdf when it exists, otherwise <form>-draft.pdf (IRS cover page
+// dropped, "DO NOT FILE" watermark kept). To replace a draft, just add the final PDF.
+// Field names change between years: check them before adding a year here.
+const TAX_FORM_YEARS = [2026];
+const FORM_TITLES = { f1040:'Form 1040', f1040s1:'Schedule 1', f1040sa:'Schedule A', f1040se:'Schedule E', f4562:'Form 4562', f4562b:'Form 4562-B', f8582:'Form 8582' };
+
+const irsNum = n => n < 0 ? `(${Math.abs(n).toLocaleString('en-US')})` : n.toLocaleString('en-US');
+const mdy = d => { const [y,m,day] = d.split('-'); return `${m}/${day}/${y}`; };
+
+function splitAddress(a) { // "123 Main St, Van Horn, TX 79855"
+  const m = (a||'').match(/^(.*?),\s*([^,]+),?\s+([A-Za-z]{2})\.?,?\s+(\d{5}(?:-\d{4})?)\s*$/);
+  return m ? { street:m[1], city:m[2], state:m[3].toUpperCase(), zip:m[4] } : { street:a || '', city:'', state:'', zip:'' };
+}
+
+// { form: { field: value } } — true ticks a checkbox. Only forms that apply are returned.
+function taxFormFields(t) {
+  const name = (taxPrivate[t.yr]?.name || '').trim(), adr = splitAddress(settings.address);
+  const F = t.F1040, A = t.A, L = t.lines, P = t.f8582, forms = {};
+  const activity = `Sch E rental ${adr.street}`.trim();
+
+  const f1040 = { f1_72: F.rental };
+  if (name) { const w = name.split(/\s+/); f1040.f1_15 = w.length > 1 ? w.pop() : ''; f1040.f1_14 = w.join(' '); }
+  Object.assign(f1040, { f1_20:adr.street, f1_22:adr.city, f1_23:adr.state, f1_24:adr.zip });
+  if (t.hasIncome) {
+    Object.assign(f1040, { f1_47:F.wages, f1_57:F.wages, f1_59:F.interest, f1_61:F.dividends, f1_73:F.total, f1_75:F.agi, f2_01:F.agi,
+      f2_02:F.deduction, f2_03:F.charity || '', f2_06:F.deduction + F.charity, f2_07:F.taxable, f2_09:F.tax, f2_11:F.tax, f2_15:F.tax, f2_17:F.tax, f2_19:F.tax,
+      f2_20:F.withheld, f2_23:F.withheld, f2_34:F.withheld,
+      [{ single:'Page1[0].c1_8[0]', mfj:'Page1[0].c1_8[1]', mfs:'Page1[0].c1_8[2]', hoh:'HOH-QSS_ReadOrder[0].c1_8[0]' }[t.status]]: true });
+    if (F.balance > 0) f1040.f2_40 = F.balance; else if (F.balance < 0) f1040.f2_35 = f1040.f2_36 = -F.balance;
+  }
+  forms.f1040 = f1040;
+  forms.f1040s1 = { f1_01:name, f1_09:t.result, f1_38:t.result };
+
+  if (A.itemize) forms.f1040sa = { f1_01:name, f1_07:A.l5a || '', f1_08:A.l5b, f1_10:A.l5d, f1_11:A.l5e, f1_14:A.l5e, f1_15:A.l8a, f1_20:A.l8a, f1_22:A.l8a,
+    f2_01:A.giftsPaid || '', f2_05:A.gifts || '', f2_19:A.total, 'Page2[0].c2_1[0]':true };
+
+  const lineField = { 5:34, 6:37, 7:40, 8:43, 9:46, 10:49, 11:52, 12:55, 13:64, 14:67, 15:70, 16:73, 17:76, 18:79, 19:83 };
+  const se = { f1_1:name, f1_3:adr.street, f1_5:adr.city, f1_6:adr.state, f1_7:adr.zip, f1_18:'1', f1_21:t.rentDays, f1_28:t.rents,
+    f1_86:t.totalExp, f1_89:t.net, f1_95:t.rents, f1_97:L[12], f1_98:L[18], f1_99:t.totalExp, f2_3:Math.max(t.net,0), f2_5:t.result };
+  Object.entries(lineField).forEach(([l, f]) => { if (L[l]) se['f1_' + f] = L[l]; });
+  if (L[19]) se.f1_82 = [...new Set(t.detail.filter(d => d.line === 19 && d.rental).map(d => d.category)), ...(t.other19 ? ['Prior-year carryover'] : [])].join(', ');
+  if (t.line22) { se.f1_92 = -t.line22; se.f2_4 = -t.line22; }
+  forms.f1040se = se;
+
+  if (t.f4562.required) {
+    const now275 = t.f4562.newThisYear.filter(a => a.kind === '27.5'), rest = now275.slice(1);
+    const sum = (list, k) => Math.round(list.reduce((s,a) => s + a[k], 0)), when = d => d.slice(5,7) + '/' + d.slice(0,4);
+    const bonus = sum(t.f4562.newThisYear.filter(a => a.kind === 'bonus'), 'amount');
+    forms.f4562 = { f1_1:name, f1_2:activity, f1_22:bonus || '', f1_28:t.f4562.older || '', f2_2:t.depNow,
+      ...(now275.length ? { f1_77:when(now275[0].placed), f1_78:Math.round(now275[0].basis), f1_82:now275[0].amount } : {}),
+      ...(rest.length ? { f1_83:rest.length > 1 ? 'Various' : when(rest[0].placed), f1_84:sum(rest,'basis'), f1_88:sum(rest,'amount') } : {}) };
+  }
+  if (t.amort.first && t.amort.amount) forms.f4562b = { f1_1:name, f1_2:activity, f1_4:'Loan costs, rental share', f1_5:mdy(t.amort.date),
+    f1_6:Math.round(t.amort.cost * t.amort.share), f1_7:'', f1_8:'30 yrs', f1_9:t.amort.amount, f1_194:t.amort.amount };
+
+  if (P?.required) {
+    const loss = -P.l1d, f = forms.f8582 = { f1_1:name, f1_3:P.l1a || '', f1_4:P.l1b || '', f1_5:P.l1c || '', f1_6:P.l1d, f1_11:P.l1d,
+      f1_18:P.l1a, f1_19:P.allowed, f1_20:activity, f1_21:P.l1a || '', f1_22:P.l1b || '', f1_23:P.l1c || '', f1_25:loss, f1_50:P.l1a || '', f1_51:P.l1b || '', f1_52:P.l1c || '' };
+    const where = 'Sch E, ln 22';
+    if (t.status !== 'mfs') {
+      Object.assign(f, { f1_12:P.l4, f1_13:P.l5, f1_14:Math.max(0,P.l6), f1_17:P.l9 }, P.l6 < P.l5 ? { f1_15:P.l7, f1_16:P.l8 } : {});
+      if (P.l9) Object.assign(f, { f2_36:activity, f2_37:where, f2_38:loss, f2_39:'1.00', f2_40:P.l9, f2_41:loss - P.l9, f2_66:loss, f2_68:P.l9, f2_69:loss - P.l9 });
+    }
+    if (t.carry.pal) {
+      const all = P.l1b + P.l1c;
+      Object.assign(f, { f2_70:activity, f2_71:where, f2_72:t.carry.pal, f2_73:'1.00', f2_74:t.carry.pal, f2_95:t.carry.pal, f2_97:t.carry.pal,
+        f2_98:activity, f2_99:where, f2_100:all, f2_101:t.carry.pal, f2_102:all - t.carry.pal, f2_123:all, f2_124:t.carry.pal, f2_125:all - t.carry.pal });
+    }
+  }
+  return forms;
+}
+
+function loadPDFLib() {
+  if (window.PDFLib) return Promise.resolve();
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'tax-forms/pdf-lib.min.js'; s.onload = res;
+    s.onerror = () => rej(new Error('could not load the PDF tools. Open the app from its website, online.'));
+    document.head.appendChild(s);
+  });
+}
+
+async function fetchTaxForm(yr, form) {
+  for (const draft of [false, true]) {
+    const res = await fetch(`tax-forms/${yr}/${form}${draft ? '-draft' : ''}.pdf`, { cache:'no-cache' }).catch(() => null);
+    if (res?.ok) return { bytes: await res.arrayBuffer(), draft };
+  }
+  throw new Error(`could not load the blank ${FORM_TITLES[form]}. Check your connection and try again.`);
+}
+
+async function buildTaxPDF(t) {
+  if (!TAX_FORM_YEARS.includes(t.yr)) throw new Error(`the ${t.yr} IRS forms have not been added to the app yet. The spreadsheet has every line.`);
+  await loadPDFLib();
+  const { PDFDocument, PDFName, PDFString, PDFObjectCopier, PDFBool } = PDFLib;
+  const out = await PDFDocument.create(), drafts = [], roots = [];
+  let resources = null;
+
+  for (const [form, values] of Object.entries(taxFormFields(t))) {
+    const { bytes, draft } = await fetchTaxForm(t.yr, form);
+    if (draft) drafts.push(FORM_TITLES[form]);
+    const doc = await PDFDocument.load(bytes), pdfForm = doc.getForm(), all = pdfForm.getFields();
+    for (const [key, value] of Object.entries(values)) {
+      if (value === '' || value === undefined || value === null) continue;
+      const suffix = '.' + (key.includes('[') ? key : key + '[0]');
+      const field = all.find(f => f.getName().endsWith(suffix));
+      if (!field) throw new Error(`${FORM_TITLES[form]} has changed (no field ${key}).`);
+      if (value === true) { field.acroField.setValue(field.acroField.getOnValue()); continue; } // keeps the IRS check mark
+      const text = typeof value === 'number' ? irsNum(value) : String(value), max = field.getMaxLength();
+      field.setText(max ? text.slice(0, max) : text);
+    }
+    pdfForm.updateFieldAppearances();
+
+    // Merge the pages but keep the fields editable, so a name or SSN can be typed in later
+    const pages = await out.copyPages(doc, doc.getPageIndices().slice(draft ? 1 : 0));
+    const seen = new Set();
+    pages.forEach(page => {
+      out.addPage(page);
+      const annots = page.node.Annots();
+      for (let i = 0; annots && i < annots.size(); i++) {
+        let ref = annots.get(i), dict = out.context.lookup(ref);
+        if (dict.get(PDFName.of('Subtype')) !== PDFName.of('Widget')) continue;
+        while (dict.get(PDFName.of('Parent'))) { ref = dict.get(PDFName.of('Parent')); dict = out.context.lookup(ref); }
+        if (seen.has(ref)) continue;
+        seen.add(ref); roots.push(ref);
+        dict.set(PDFName.of('T'), PDFString.of(form)); // every IRS form uses the same root name
+      }
+    });
+    resources = resources || PDFObjectCopier.for(doc.context, out.context).copy(pdfForm.acroForm.dict.lookup(PDFName.of('DR')));
+  }
+  out.catalog.set(PDFName.of('AcroForm'), out.context.obj({ Fields: roots, DR: resources, DA: PDFString.of('/Helv 9 Tf 0 g'), NeedAppearances: PDFBool.False }));
+  out.setTitle(`${t.yr} tax forms`);
+  _taxDrafts = drafts;
+  return new Blob([await out.save({ updateFieldAppearances: false })], { type:'application/pdf' });
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -1765,9 +2395,15 @@ const CAT_OPTIONS = `
     <option value="Capital Improvement">Capital Improvement</option>
     <option value="Lawn/Snow">Lawn / Snow Removal</option>
     <option value="Pest Control">Pest Control</option>
+    <option value="Cleaning">Cleaning</option>
+    <option value="Supplies">Supplies</option>
+    <option value="Appliances & Furniture">Appliances & Furniture</option>
   </optgroup>
   <optgroup label="📋 Other">
     <option value="Property Mgmt">Property Management</option>
+    <option value="Advertising">Advertising</option>
+    <option value="Legal & Professional">Legal & Professional</option>
+    <option value="Auto & Travel">Auto & Travel</option>
     <option value="Other Expense">Other Expense</option>
   </optgroup>`;
 
@@ -1819,6 +2455,15 @@ function openEntry(id) {
       </div>
 
       <div class="form-group">
+        <label class="form-label" for="edit-taxuse">Who is it for? <span class="text-muted">(taxes)</span></label>
+        <select class="form-select" id="edit-taxuse">
+          <option value="shared">Shared: split by rental %</option>
+          <option value="rental">Rental only: 100%</option>
+          <option value="personal">Personal only: 0%</option>
+        </select>
+      </div>
+
+      <div class="form-group">
         <label class="form-label">Recurring?</label>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           ${recurOptions.map((v,i)=>`<button type="button" class="recur-btn ${recur===v?'active':''}" data-val="${v}" onclick="setEditRecur(this)">${recurLabels[i]}</button>`).join('')}
@@ -1852,6 +2497,7 @@ function openEntry(id) {
 
   // Set the category select value after injecting HTML
   document.getElementById('edit-category').value = e.category;
+  document.getElementById('edit-taxuse').value = e.taxUse || 'shared';
   document.getElementById('entry-overlay').classList.add('open');
 }
 
@@ -1875,7 +2521,7 @@ function saveEntry(id) {
   if (!date)                              { showToast('⚠️ Please enter a date'); return; }
   if (!amount || isNaN(amount) || amount <= 0) { showToast('⚠️ Please enter a valid amount'); return; }
 
-  entries[idx] = { ...entries[idx], date, category: cat, amount: parseFloat(amount.toFixed(2)), desc: desc || cat, notes, recur };
+  entries[idx] = { ...entries[idx], date, category: cat, amount: parseFloat(amount.toFixed(2)), desc: desc || cat, notes, recur, taxUse: document.getElementById('edit-taxuse').value };
   saveAll();
   document.getElementById('entry-overlay').classList.remove('open');
   showToast('✅ Entry updated');
@@ -1884,6 +2530,7 @@ function saveEntry(id) {
   // Refresh history if visible
   const histScreen = document.getElementById('screen-history');
   if (histScreen.classList.contains('active')) renderHistoryYear();
+  if (document.getElementById('screen-tax').classList.contains('active')) { clearTaxFiles(); renderTaxYear(); }
   pushToGitHub();
 }
 
@@ -1900,6 +2547,7 @@ function deleteEntry(id) {
   showToast('🗑 Entry deleted');
   renderLogRecent();
   renderDashboard();
+  if (document.getElementById('screen-tax').classList.contains('active')) { clearTaxFiles(); renderTaxYear(); }
   pushToGitHub();
 }
 
@@ -1988,7 +2636,7 @@ function toggleTokenVis() {
 function ghDataPayload() {
   return JSON.stringify({
     _savedAt: new Date().toISOString(),
-    settings, entries, beSettings, taxRate,
+    settings, entries, beSettings, taxRate, taxData, // never taxPrivate: income stays on this device
     docs: loadDocs()
   }, null, 2);
 }
@@ -2126,7 +2774,15 @@ async function githubLoad(verbose = false) {
       throw new Error(`HTTP ${res.status}`);
     }
     const file = await res.json();
-    const json = JSON.parse(decodeURIComponent(escape(atob(file.content.replace(/\n/g,'')))));
+    let json;
+    if (file.content) {
+      json = JSON.parse(decodeURIComponent(escape(atob(file.content.replace(/\n/g,'')))));
+    } else {
+      // GitHub leaves content empty for files over 1 MB; ask for the raw file instead
+      const raw = await fetch(API, { headers: { ...ghHeaders(token), 'Accept': 'application/vnd.github.raw+json' } });
+      if (!raw.ok) throw new Error(`HTTP ${raw.status}`);
+      json = await raw.json();
+    }
 
     // Load all data fields — GitHub is the source of truth
     // ghConfig intentionally NOT overwritten — token stays local only
@@ -2134,6 +2790,7 @@ async function githubLoad(verbose = false) {
     if (Array.isArray(json.entries)) { entries    = json.entries;     DB.save('pt_entries', entries); }
     if (json.beSettings)             { beSettings = json.beSettings; DB.save('pt_be', beSettings); }
     if (json.taxRate !== undefined)  { taxRate    = json.taxRate;     DB.save('pt_taxrate', taxRate); }
+    if (json.taxData)                { taxData    = json.taxData;     DB.save('pt_taxdata', taxData); }
     if (Array.isArray(json.docs))    { saveDocs(json.docs); }
     DB.save('pt_last_sync', Date.now());
 
@@ -2147,6 +2804,7 @@ async function githubLoad(verbose = false) {
     // Generate any missing recurring entries after loading from GitHub
     generateRecurringEntries();
     renderDashboard();
+    if (document.getElementById('screen-tax').classList.contains('active')) { clearTaxFiles(); renderTax(); }
   } catch (err) {
     console.warn('GitHub load error:', err.message);
     if (verbose) ghLog(`❌ Pull failed: ${err.message}`, true);
@@ -2562,12 +3220,10 @@ function exportXLSX() {
     ...allYrs.map((y, i) => incTotals[i] - expTotals[i]),
     incGrand - expGrand
   ]);
-  const rate = taxRate / 100;
-  summaryRows.push([
-    `EST. TAX OWED (${taxRate}%)`,
-    ...allYrs.map((y, i) => Math.max(0, incTotals[i] - expTotals[i]) * rate),
-    Math.max(0, incGrand - expGrand) * rate
-  ]);
+  const rentalByYear = allYrs.map(y => computeTax(y));
+  const addRow = (label, vals) => summaryRows.push([label, ...vals, vals.reduce((s, v) => s + v, 0)]);
+  addRow('TAXABLE RENTAL INCOME (rental share, Schedule E)', rentalByYear.map(t => t.result));
+  addRow('EST. FEDERAL TAX ON RENTAL', rentalByYear.map(t => t.rentalTax));
 
   const ws2 = XLSX.utils.aoa_to_sheet(summaryRows);
   ws2['!cols'] = [{wch:30}, ...allYrs.map(() => ({wch:14})), {wch:16}];
@@ -2769,6 +3425,7 @@ function generateRecurringEntries() {
           desc:       template.desc,
           notes:      template.notes || '',
           recur:      template.recur,
+          ...(template.taxUse ? { taxUse: template.taxUse } : {}),
           autoGen:    true // flag so user knows it was auto-created
         });
         generated++;
